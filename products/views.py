@@ -13,12 +13,10 @@ class ProductListView(ListAPIView):
 
     def get_queryset(self):
 
-        # Step 1: Get all available products
         queryset = Product.objects.select_related(
             "category"
         ).filter(is_available=True)
 
-        # Step 2: Search products by name or description
         search = self.request.query_params.get("search")
 
         if search:
@@ -27,15 +25,23 @@ class ProductListView(ListAPIView):
                 Q(description__icontains=search)
             )
 
-        # Step 3: Filter products by category
         category = self.request.query_params.get("category")
 
         if category:
             queryset = queryset.filter(
                 category__name__iexact=category
             )
+        min_price = self.request.query_params.get("min_price")
+        if min_price:
+            queryset = queryset.filter(
+                price__gte=min_price
+            )
+        max_price = self.request.query_params.get("max_price")
+        if max_price:
+            queryset = queryset.filter(
+                price__lte=max_price
+            )
 
-        # Step 4: Return filtered products
         return queryset
 
 
