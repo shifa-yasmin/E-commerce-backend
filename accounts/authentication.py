@@ -6,20 +6,17 @@ class CookieJWTAuthentication(JWTAuthentication):
 
     def authenticate(self, request):
 
+        # Access token from Authorization header
         header = self.get_header(request)
 
         if header is not None:
-            raw_token = self.get_raw_token(header)
+            return super().authenticate(request)
 
-            if raw_token is None:
-                return None
-        else:
-            raw_token = request.COOKIES.get("access")
+        # Optional fallback: access token from cookie
+        raw_token = request.COOKIES.get("access")
 
-            if not raw_token:
-                return None
-
-            raw_token = raw_token.encode("utf-8")
+        if raw_token is None:
+            return None
 
         validated_token = self.get_validated_token(raw_token)
 

@@ -29,6 +29,27 @@ class CategorySerializer(serializers.ModelSerializer):
         return image_url
 
 
+class AdminProductWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Product
+        fields = [
+            "id",
+            "category",
+            "name",
+            "description",
+            "price",
+            "image",
+            "ingredients",
+            "stock",
+            "is_available",
+        ]
+
+    def validate_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Price must be greater than zero.")
+        return value
+
+
 class ProductSerializer(serializers.ModelSerializer):
 
     category = CategorySerializer(read_only=True)
@@ -60,3 +81,24 @@ class ProductSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(image_url)
 
         return image_url
+
+
+class AdminProductWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Product
+        fields = [
+            "id",
+            "category",
+            "name",
+            "description",
+            "price",
+            "image",
+            "ingredients",
+            "stock",
+            "is_available",
+        ]
+
+    def validate_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Price must be greater than zero.")
+        return value

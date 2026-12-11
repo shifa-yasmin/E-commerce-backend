@@ -8,6 +8,8 @@ from .views import (
     UserProfileView,
     LogoutView,
     AdminDashboardView,
+    AdminUserListView,
+    AdminUserDetailView,
 )
 
 urlpatterns = [
@@ -17,4 +19,6 @@ urlpatterns = [
     path("profile/", UserProfileView.as_view(), name="user-profile"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("admin/dashboard/", AdminDashboardView.as_view(), name="admin-dashboard"),
+    path("admin/users/", AdminUserListView.as_view(), name="admin-users"),
+    path("admin/users/<int:pk>/", AdminUserDetailView.as_view(), name="admin-user-detail"),
 ]

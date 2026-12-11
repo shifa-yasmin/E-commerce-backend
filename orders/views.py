@@ -4,17 +4,21 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from accounts.authentication import CookieJWTAuthentication
+from accounts.permissions import IsSuperUser
 from cart.models import Cart, CartItem
 from products.models import Product
 from .models import Order, OrderItem
-from .serializers import OrderSerializer
+from .serializers import AdminOrderSerializer, OrderSerializer
 
 
 logger = logging.getLogger(__name__)
@@ -236,3 +240,129 @@ class OrderDetailView(APIView):
         )
 
         return Response(serializer.data)
+
+
+class AdminOrderPagination(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
+
+class AdminOrderListView(APIView):
+    authentication_classes = [CookieJWTAuthentication]
+    permission_classes = [IsSuperUser]
+
+    def get(self, request):
+        queryset = (
+            Order.objects.select_related("user")
+            .prefetch_related("items__product", "payments")
+            .order_by("-created_at")
+        )
+
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(order_number__icontains=search)
+                | Q(user__username__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(shipping_address__icontains=search)
+            )
+
+        status_filter = (request.query_params.get("status") or "").strip().lower()
+        if status_filter and status_filter != "all":
+            queryset = queryset.filter(status=status_filter)
+
+        date_from = (request.query_params.get("date_from") or "").strip()
+        if date_from:
+            queryset = queryset.filter(created_at__date__gte=date_from)
+
+        date_to = (request.query_params.get("date_to") or "").strip()
+        if date_to:
+            queryset = queryset.filter(created_at__date__lte=date_to)
+
+        paginator = AdminOrderPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        serializer = AdminOrderSerializer(
+            page, many=True, context={"request": request}
+        )
+        return paginator.get_paginated_response(serializer.data)
+
+
+class AdminOrderDetailView(APIView):
+    authentication_classes = [CookieJWTAuthentication]
+    permission_classes = [IsSuperUser]
+
+    def get(self, request, pk):
+        order = (
+            Order.objects.select_related("user")
+            .prefetch_related("items__product", "payments")
+            .filter(pk=pk)
+            .first()
+        )
+        if order is None:
+            return Response(
+                {"error": "Order not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(
+            AdminOrderSerializer(order, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def patch(self, request, pk):
+        order = (
+            Order.objects.select_related("user")
+            .prefetch_related("items__product", "payments")
+            .filter(pk=pk)
+            .first()
+        )
+        if order is None:
+            return Response(
+                {"error": "Order not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        valid_statuses = {choice[0] for choice in Order.STATUS_CHOICES}
+        valid_payment_statuses = {
+            choice[0] for choice in Order.PAYMENT_STATUS_CHOICES
+        }
+
+        updated_fields = []
+        if "status" in request.data:
+            new_status = (request.data.get("status") or "").strip().lower()
+            if new_status not in valid_statuses:
+                return Response(
+                    {"error": f"Invalid status. Must be one of {sorted(valid_statuses)}."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            order.status = new_status
+            updated_fields.append("status")
+
+        if "payment_status" in request.data:
+            new_pay_status = (
+                (request.data.get("payment_status") or "").strip().lower()
+            )
+            if new_pay_status not in valid_payment_statuses:
+                return Response(
+                    {
+                        "error": (
+                            "Invalid payment_status. Must be one of "
+                            f"{sorted(valid_payment_statuses)}."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            order.payment_status = new_pay_status
+            updated_fields.append("payment_status")
+
+        if not updated_fields:
+            return Response(
+                {"error": "Provide status or payment_status to update."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.save(update_fields=updated_fields)
+        return Response(
+            AdminOrderSerializer(order, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
